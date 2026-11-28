@@ -7,6 +7,7 @@ A small Discord bot for Pokémon GO community giveaways.
 | `/giveaway` | Type it in any channel | Posts the giveaway announcement (prize, end time, nickname rule) and adds the 🎁 reaction |
 | **Export Giveaway Entries** | Right-click the post → Apps | Privately sends you everyone who reacted, as **server nicknames A–Z**, plus a `.txt` file to copy from |
 | **Pick Giveaway Winner** | Right-click the post → Apps | Publicly picks one random winner from people still in the server. Run again to reroll |
+| `/whisper` | Type it, pick the member (or paste their user ID), type the message | The bot DMs that person. Nothing is posted in the channel; only you see the confirmation |
 
 Only people with **Manage Server** can see or use these commands. Bots and people who left the server are never picked.
 
@@ -70,3 +71,4 @@ pm2 restart giveaway-bot
 
 - `DISCORD_TOKEN` — required
 - `GIVEAWAY_EMOJI` — optional, defaults to 🎁
+- `WHISPER_CHANNEL_ID` — optional; if set, `/whisper` only works in that channel
