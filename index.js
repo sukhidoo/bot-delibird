@@ -1,4 +1,5 @@
-// Giveaway Bot — posts a giveaway, exports entrants' server nicknames, picks a winner.
+// Giveaway Bot — posts a giveaway, exports entrants' server nicknames, picks a winner,
+// and sends private DMs to members with /whisper (nothing is posted in the channel).
 require('dotenv').config();
 const crypto = require('node:crypto');
 const {
@@ -16,6 +17,8 @@ const {
 
 const TOKEN = process.env.DISCORD_TOKEN;
 const EMOJI = process.env.GIVEAWAY_EMOJI || '🎁';
+// Optional: only allow /whisper in this channel (right-click channel → Copy Channel ID).
+const WHISPER_CHANNEL_ID = (process.env.WHISPER_CHANNEL_ID || '').trim();
 
 if (!TOKEN) {
   console.error('Missing DISCORD_TOKEN. Put it in a .env file (see .env.example).');
@@ -36,6 +39,16 @@ const commands = [
       o.setName('ends').setDescription('When it ends, e.g. "Sunday, Nov 29 at 8 PM"').setRequired(true))
     .addIntegerOption((o) =>
       o.setName('winners').setDescription('How many winners (default 1)').setMinValue(1).setMaxValue(50))
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setContexts(InteractionContextType.Guild),
+
+  new SlashCommandBuilder()
+    .setName('whisper')
+    .setDescription('Have the bot DM a member privately (nothing is posted in the channel)')
+    .addUserOption((o) =>
+      o.setName('member').setDescription('Who gets the message (pick them or paste their user ID)').setRequired(true))
+    .addStringOption((o) =>
+      o.setName('message').setDescription('The private message').setRequired(true).setMaxLength(1800))
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild),
 
@@ -201,10 +214,52 @@ async function handlePick(interaction) {
   });
 }
 
+async function handleWhisper(interaction) {
+  if (WHISPER_CHANNEL_ID && interaction.channelId !== WHISPER_CHANNEL_ID) {
+    return interaction.reply({
+      content: `You can only use /whisper in <#${WHISPER_CHANNEL_ID}>.`,
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
+  const target = interaction.options.getUser('member');
+  const text = interaction.options.getString('message');
+
+  if (target.bot) {
+    return interaction.reply({ content: "You can't whisper to a bot.", flags: MessageFlags.Ephemeral });
+  }
+  const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+  if (!member) {
+    return interaction.reply({ content: "That person isn't in this server.", flags: MessageFlags.Ephemeral });
+  }
+
+  // Only the person running the command sees these replies; nothing is posted in the channel.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const sender = interaction.member?.displayName ?? interaction.user.username;
+  try {
+    await target.send({
+      content: `📩 **Message from ${sender} (${interaction.guild.name}):**\n>>> ${text}`,
+      allowedMentions: { parse: [] },
+    });
+  } catch (err) {
+    // 50007 = Discord won't let the bot DM this person (their DMs are closed to server members).
+    const reason = err.code === 50007
+      ? `**${member.displayName}** has DMs turned off for this server, so I couldn't message them. ` +
+        'They can turn it on in the server menu → **Privacy Settings** → **Direct Messages**.'
+      : `I couldn't DM **${member.displayName}**: ${err.message}`;
+    return interaction.editReply(`❌ ${reason}`);
+  }
+
+  await interaction.editReply(`✅ DM sent to **${member.displayName}**:\n>>> ${text}`);
+}
+
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
     if (interaction.isChatInputCommand() && interaction.commandName === 'giveaway') {
       await handleGiveaway(interaction);
+    } else if (interaction.isChatInputCommand() && interaction.commandName === 'whisper') {
+      await handleWhisper(interaction);
     } else if (interaction.isMessageContextMenuCommand()) {
       if (interaction.commandName === 'Export Giveaway Entries') await handleExport(interaction);
       if (interaction.commandName === 'Pick Giveaway Winner') await handlePick(interaction);
